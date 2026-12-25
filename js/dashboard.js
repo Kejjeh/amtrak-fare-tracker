@@ -46,7 +46,29 @@ const winPlugin={id:'win',beforeDraw(chart){if(chart.canvas.id!=='c2')return;con
 function baseOpts(xmax,ymax,xl,yl){return{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:(c)=>{const p=c.raw||{};const n=p.n!=null?' · '+plural(p.n,'obs','obs')+(p.caps?' from '+plural(p.caps,'capture'):''):'';return (c.dataset.label?c.dataset.label+': ':'')+money(c.parsed.y)+(c.parsed.x!=null?' @ '+c.parsed.x+'d':'')+n;}}}},scales:{x:{type:'linear',min:0,max:xmax,title:{display:true,text:xl,color:muted},ticks:{color:muted,callback:(v)=>v+'d'},grid:{display:false}},y:{min:0,max:ymax,title:{display:true,text:yl,color:muted},ticks:{color:muted,callback:money},grid:{color:grid}}}};}
 function seedC1(){c1=new Chart(document.getElementById('c1'),{type:'line',plugins:[bandPlugin],data:{datasets:[{label:'Weekday',data:pts(SEED.weekday),borderColor:COL.weekday,backgroundColor:COL.weekday,borderWidth:2,borderDash:[5,4],tension:.3,pointRadius:3},{label:'Friday out',data:pts(SEED.friday),borderColor:COL.friday,backgroundColor:COL.friday,borderWidth:2,tension:.3,pointRadius:4},{label:'Saturday out',data:pts(SEED.saturday),borderColor:COL.saturday,backgroundColor:COL.saturday,borderWidth:2,tension:.3,pointRadius:4,pointStyle:'rectRot'},{label:'Sunday return',data:pts(SEED.sunday),borderColor:COL.sunday,backgroundColor:COL.sunday,borderWidth:2,tension:.3,pointRadius:4,pointStyle:'triangle'}]},options:baseOpts(95,90,'Days booked before departure','Cheapest coach')});}
 function seedC3(){c3=new Chart(document.getElementById('c3'),{type:'line',data:{datasets:[{label:'Sat + Sun',data:pts(SEED.rtSatSun),borderColor:COL.saturday,backgroundColor:COL.saturday,borderWidth:2,tension:.3,pointRadius:5,pointStyle:'rectRot'},{label:'Fri + Sun',data:pts(SEED.rtFriSun),borderColor:COL.friday,backgroundColor:COL.friday,borderWidth:2,tension:.3,pointRadius:5}]},options:baseOpts(70,150,'Days booked before departure','Round-trip total')});}
+// Everything render() fills in, as index.html ships it. Captured once at
+// start-up so a failed load can put the page back to exactly that state.
+const DERIVED=['kpiCheapRT','kpiCheapFoot','kpiFloorRT','kpiFloorFoot','kpiTax','kpiTaxFoot','kpiEarly','kpiEarlyFoot','kpiAcela','kpiAcelaFoot',
+  'bandNote','acelaNote','forecastBox','trajSelect','trajVerdict','trajPlaceholder','timeNote','rtNote','scarcityBox'];
+let PRISTINE=null;
+function capturePristine(){PRISTINE=DERIVED.map(id=>{const e=document.getElementById(id);return e&&{e,html:e.innerHTML,cls:e.className,display:e.style.display};}).filter(Boolean);}
+/**
+ * Forget the loaded log and everything drawn from it. Blanking only the
+ * recommendation was not enough: the old rows stayed in DATA, so changing the
+ * fare basis or the theme re-rendered them and "Best bookable round trip" came
+ * back under a banner saying the log could not be read.
+ */
+function resetViews(){
+  DATA=[];REPORT=null;STALE=false;FLOOR=20;FLOOR_N=0;FLOOR_CAPS=0;   // $20 = the seed snapshot's low
+  [c1,c2,c3,c4,c5,c6].forEach(c=>{if(c)c.destroy();});
+  c2=c4=c5=c6=null;
+  seedC1();seedC3();
+  PRISTINE.forEach(p=>{p.e.innerHTML=p.html;p.e.className=p.cls;p.e.style.display=p.display;});
+  ['trajControls','trajBox'].forEach(id=>{document.getElementById(id).style.display='none';});
+  document.getElementById('seasonTable').innerHTML='<div class="placeholder">No usable fare log, so there are no weekends to compare.</div>';
+}
 function initDashboard(){
+  capturePristine();
   refreshTheme();
   wireTheme();
   seedC1();seedC3();
@@ -126,6 +148,7 @@ const seasonLabels={id:'seasonLabels',afterDatasetsDraw(chart){if(chart.canvas.i
 function ingest(result){
   const status=document.getElementById('loadStatus'),meta=document.getElementById('metaline');
   if(!result||!result.ok){
+    resetViews();
     const msg=(result&&result.error)||'The file could not be read as a fare log.';
     status.textContent='Could not load the fare log.';
     meta.textContent='No usable fare data — showing the seed snapshot only.';
@@ -134,20 +157,20 @@ function ingest(result){
     renderQuality(result);
     return;
   }
-  REPORT=result;
-  TODAY=result.stats.today;
   const rows=result.rows,st=result.stats;
   if(!rows.length){
+    resetViews();
     status.textContent='No usable fare rows found.';
     meta.textContent=st.dataRecords?('All '+plural(st.dataRecords,'row')+' were rejected — showing the seed snapshot only.')
                                    :'The log has a header but no rows yet.';
     showBanner('error','⚠ No usable fare rows'+(st.rejected?' — '+plural(st.rejected,'row')+' rejected, see “Data quality” below.':'.'));
-    DATA=[];
     clearRec(st.dataRecords
       ?'Every row in the file was rejected, so there is no observation to base a recommendation on. See <b>Data quality</b> below for why each row was refused.'
       :'The file has a valid header but no fare rows yet.');
     renderQuality(result);return;
   }
+  REPORT=result;
+  TODAY=st.today;
   DATA=rows;
   const caps=st.captures,age=st.latestCaptureAgeDays;
   STALE=age==null||age>FD.STALE_AFTER_DAYS;
@@ -220,7 +243,7 @@ function renderQuality(result){
   h+='<p class="note">A blank cell means “not observed”, never $0. Rows are only used when the dates are real, the capture is not in the future, the travel date is on or after the capture, <code>days_ahead</code> agrees with both dates, and the day/direction form a weekend out-and-back leg.</p>';
   box.innerHTML=h;
 }
-function wireToggle(){if(toggleWired)return;const t=document.getElementById('modeToggle');if(!t)return;t.querySelectorAll('.segbtn').forEach(btn=>{btn.onclick=()=>{if(btn.dataset.mode===MODE)return;MODE=btn.dataset.mode;render();};});toggleWired=true;}
+function wireToggle(){if(toggleWired)return;const t=document.getElementById('modeToggle');if(!t)return;t.querySelectorAll('.segbtn').forEach(btn=>{btn.onclick=()=>{if(btn.dataset.mode===MODE)return;MODE=btn.dataset.mode;syncToggleUI();render();};});toggleWired=true;}
 function syncToggleUI(){const t=document.getElementById('modeToggle');if(!t)return;t.querySelectorAll('.segbtn').forEach(btn=>btn.classList.toggle('active',btn.dataset.mode===MODE));const hint=document.getElementById('modeHint');if(hint)hint.textContent=MODE==='sensible'?'Fares for trains at usable hours (out 7am–5pm · back 8am–7:30pm).':'Absolute cheapest seat on any train — the floor often rides a late-evening train.';}
 
 function render(){

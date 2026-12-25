@@ -101,7 +101,8 @@ Most of the work in `js/fare-data.js` is about not overstating that:
 - **No advice without data.** Before a log is loaded — and after one fails to
   parse, or has every row rejected — the recommendation card says so. It never
   keeps a previous answer, or the page's own example, on screen next to an
-  error.
+  error. A failed load discards the previous log entirely, so the KPIs, tables
+  and charts drawn from it go too, and no button can bring them back.
 - There is no "Modeled floor" column. The model's floor term is seeded from the
   observed minimum, so printing it beside "Observed low" showed one number twice
   and read as the model confirming the floor.
