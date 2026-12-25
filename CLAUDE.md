@@ -7,7 +7,7 @@ A static GitHub Pages dashboard that tracks the cheapest weekend round-trip Coac
 ## Commands (all verified from repo root)
 
 ```bash
-node --test 'test/**/*.test.js'                     # ~0.7s. Expect: tests 57, pass 57, fail 0
+node --test 'test/**/*.test.js'                     # ~0.7s. Expect: tests 62, pass 62, fail 0
 python scripts/validate_csv.py data/amtrak_fare_log.csv   # Expect: OK ... header + 249 data rows valid (grows as rows are appended)
 python scripts/stamp_version.py --check             # Expect: OK: cache-busters up to date ... exit 0
 python scripts/stamp_version.py                     # rewrite the ?v=<hash> stamps in index.html
@@ -66,7 +66,7 @@ Load these with the Skill tool when the situation comes up; the user does not ne
 
 ## Before you finish any task
 
-1. `node --test 'test/**/*.test.js'` → `pass 57`, `fail 0` (more passes is fine if you added tests).
+1. `node --test 'test/**/*.test.js'` → `pass 62`, `fail 0` (more passes is fine if you added tests).
 2. `python scripts/validate_csv.py data/amtrak_fare_log.csv` → `OK: ... valid`, exit 0.
 3. `python scripts/stamp_version.py --check` → `OK: cache-busters up to date for js/fare-data.js, js/dashboard.js`, exit 0.
 4. `git diff --stat` → only files you meant to change.

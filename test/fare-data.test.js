@@ -438,7 +438,7 @@ test('a curve that does not describe the prices is suppressed', () => {
 // perfectly (k = -0.108, R2 = 0.998) and was published as
 // "stays flat - book anytime" - a buy-now instruction drawn from data saying
 // the opposite of what the model claims to describe.
-test('a curve where fares rise toward departure is refused, however well it fits', () => {
+test('a curve where fares fall toward departure is refused, however well it fits', () => {
   const rising = [
     { days: 10, fare: 40, captured: '2026-08-01' }, { days: 20, fare: 42, captured: '2026-08-01' },
     { days: 30, fare: 48, captured: '2026-09-01' }, { days: 40, fare: 64, captured: '2026-09-01' },
@@ -448,7 +448,9 @@ test('a curve where fares rise toward departure is refused, however well it fits
   assert.ok(fit.k < 0, 'fixture really does trend the wrong way');
   assert.ok(fit.r2 > 0.9, 'and the curve really does fit it well');
   assert.equal(fit.ok, false, 'a well-fitting wrong-direction curve must still be refused');
-  assert.match(fit.reason, /rise rather than fall/);
+  // $40 at 10 days out, $105 at 50: the reason must say which way that points.
+  // It used to say "fares rise rather than fall as departure nears".
+  assert.match(fit.reason, /fares fall rather than rise as departure nears/);
   assert.equal(fit.bookBy, null);
 });
 
@@ -725,4 +727,67 @@ test('once every outbound has departed the weekend is history again', () => {
   assert.equal(w.latest.departedLeg, 'Fri', 'named after the cheapest departed outbound');
   assert.equal(w.bookable, false);
   assert.equal(w.latest.rt, 40, 'and falls back to reporting the historical pairing');
+});
+
+// ------------------------------------------- weekend trajectory verdict ----
+
+// A Sat+Sun weekend (19-20 Sep 2026) captured once per listed day, all fares
+// at sensible hours. `fares` is a list of [captured_date, outbound, return].
+const trajectory = (fares, today) => {
+  const lines = [FD.HEADER.join(',')];
+  for (const [cap, out, ret] of fares) {
+    for (const [travel, dow, dir, fare] of [
+      ['2026-09-19', 'Sat', 'NHV-BOS', out], ['2026-09-20', 'Sun', 'BOS-NHV', ret]]) {
+      lines.push([cap, travel, dow, dir, FD.daysBetween(cap, travel), fare, '', '', '',
+        '86', '2:22p', fare, '86', '2:22p'].join(','));
+    }
+  }
+  const res = parse(lines.join('\n') + '\n', { today });
+  assert.equal(res.rejected.length, 0, JSON.stringify(res.rejected));
+  const weekends = FD.buildWeekends(res.rows, { mode: 'sensible', today });
+  assert.equal(weekends.length, 1);
+  return FD.trajectoryVerdict(weekends[0]);
+};
+
+// Was: on the Sunday, with a fresh capture, a trip whose Saturday outbound had
+// already run was called "At/near the low seen so far - good time to book"
+// while the recommendation card above it said nothing was bookable.
+test('a trip whose outbound has travelled gets no booking verdict', () => {
+  const v = trajectory([['2026-09-17', 40, 40], ['2026-09-18', 30, 30], ['2026-09-19', 30, 30]], '2026-09-20');
+  assert.equal(v.code, 'departed');
+  assert.match(v.text, /Sat outbound has already travelled/);
+  assert.doesNotMatch(v.text, /book/i);
+});
+
+// Was: every non-rising series fell through to "Drifting down - okay to wait",
+// including flat ones and ones that had gone up by $4 or less.
+test('a flat or slightly rising price is never described as drifting down', () => {
+  for (const [last, label] of [[40, 'flat'], [41, 'up $2'], [42, 'up $4']]) {
+    const v = trajectory([['2026-09-07', 20, 20], ['2026-09-08', 40, 40], ['2026-09-09', 40, 40],
+      ['2026-09-10', last, last]], '2026-09-10');
+    assert.equal(v.code, 'flat', label);
+    assert.doesNotMatch(v.text, /down|wait/i, label);
+  }
+});
+
+test('the verdicts that were already right keep their meaning', () => {
+  const at = (fares) => trajectory(fares.map((f, i) => ['2026-09-0' + (6 + i), f, f]), '2026-09-09').code;
+  assert.equal(at([40, 40, 40, 30]), 'low');
+  assert.equal(at([20, 30, 40, 45]), 'rising');
+  assert.equal(at([20, 50, 45, 40]), 'falling');
+});
+
+test('a trajectory verdict needs an upcoming trip, a fresh quote and three captures', () => {
+  const three = [['2026-09-07', 30, 30], ['2026-09-08', 30, 30], ['2026-09-09', 30, 30]];
+  assert.equal(trajectory(three, '2026-09-21').code, 'past');
+  assert.equal(trajectory(three, '2026-09-12').code, 'stale');
+  assert.equal(trajectory(three.slice(1), '2026-09-09').code, 'thin');
+  assert.equal(FD.trajectoryVerdict(null).code, 'none');
+});
+
+test('an outbound travelling today is flagged beside the verdict', () => {
+  const three = [['2026-09-17', 30, 30], ['2026-09-18', 30, 30], ['2026-09-19', 30, 30]];
+  const v = trajectory(three, '2026-09-19');
+  assert.equal(v.code, 'low');
+  assert.match(v.text, /outbound travels today/);
 });
