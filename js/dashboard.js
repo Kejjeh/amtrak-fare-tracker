@@ -474,21 +474,14 @@ function buildTrajectory(rows){
     if(c4)c4.destroy();
     c4=new Chart(document.getElementById('c4'),{type:'line',data:{labels,datasets:[{label:'Cheapest round trip',data:vals,borderColor:VIOLET,backgroundColor:hexA(VIOLET,0.10),borderWidth:2,fill:true,tension:.3,pointRadius:4,pointBackgroundColor:VIOLET,pointBorderColor:cssVar('--card')||'#fff',pointBorderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:(c)=>money(c.parsed.y)+' on '+c.label}}},scales:{x:{title:{display:true,text:'Capture date',color:muted},ticks:{color:muted},grid:{display:false}},y:{beginAtZero:false,title:{display:true,text:'Round-trip total ('+(MODE==='sensible'?'sensible':'any train')+')',color:muted},ticks:{color:muted,callback:money},grid:{color:grid}}}}});
     const v=document.getElementById('trajVerdict');if(!v)return;
-    if(!w||!vals.length){v.innerHTML='<span style="color:var(--muted)">'+esc(w?(w.incompleteReason||'no paired quote for this weekend'):'no weekend selected')+'</span>';return;}
+    // What the history supports saying is decided, and tested, in fare-data.js.
+    const verdict=FD.trajectoryVerdict(w);
+    const cls={low:'best',rising:'win'}[verdict.code]||'';
+    const quiet=!['low','rising','falling'].includes(verdict.code);
+    const msg='<span '+(quiet?'style="color:var(--muted)"':'class="'+cls+'"')+'>'+esc(verdict.text)+'</span>';
+    if(!vals.length){v.innerHTML=msg;return;}
     const cur=vals[vals.length-1],min=Math.min.apply(null,vals);
-    const tail='<span style="color:var(--muted)"> (latest '+money(cur)+' on '+esc(labels[labels.length-1])+', low '+money(min)+' over '+plural(vals.length,'capture')+')</span>';
-    // A booking verdict is a claim about what you can buy right now. It is only
-    // offered when the trip is still ahead, the quote is fresh, and there are
-    // enough captures to see a direction.
-    if(w.travelPast){v.innerHTML='<span style="color:var(--muted)">This weekend has passed — historical prices only.</span>'+tail;return;}
-    if(w.latest&&w.latest.stale){v.innerHTML='<span style="color:var(--muted)">Last seen '+plural(w.latest.ageDays,'day')+' ago — too old to call.</span>'+tail;return;}
-    if(vals.length<3){v.innerHTML='<span style="color:var(--muted)">'+plural(vals.length,'capture')+' — not enough to call a direction.</span>'+tail;return;}
-    const trend=cur-vals[vals.length-3];
-    let msg,cls;
-    if(cur<=min+3){msg='At/near the low seen so far — good time to book.';cls='best';}
-    else if(trend>4){msg='Rising — book soon.';cls='win';}
-    else{msg='Drifting down — okay to wait.';cls='';}
-    v.innerHTML='<span class="'+cls+'">'+msg+'</span>'+tail;
+    v.innerHTML=msg+'<span style="color:var(--muted)"> (latest '+money(cur)+' on '+esc(labels[labels.length-1])+', low '+money(min)+' over '+plural(vals.length,'capture')+')</span>';
   };
   sel.onchange=draw;draw();
 }
