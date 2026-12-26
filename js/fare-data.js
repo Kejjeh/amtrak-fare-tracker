@@ -39,6 +39,9 @@
   var MIN_FIT_CAPTURES = 2;     // a curve from a single morning is one snapshot, not a trend
   var MIN_FIT_SPAN_DAYS = 21;   // lead-time span the points must cover
   var MIN_FIT_R2 = 0.5;         // below this the fit explains less than half the variance
+  var MIN_TREND_CAPTURES = 3;   // fewer captures than this cannot show a direction
+  var NEAR_LOW_USD = 3;         // within this of the lowest total seen counts as "at the low"
+  var RISING_USD = 4;           // a climb of more than this is "rising"
 
   // ------------------------------------------------------------ date utils
 
@@ -549,6 +552,39 @@
     return weekends.filter(function (w) { return w.bookable; });
   }
 
+  /**
+   * What one weekend's price history supports saying: {code, text}.
+   *
+   * A booking verdict is a claim about what you can buy right now, so it is
+   * only offered when neither leg has travelled, the quote is fresh, and there
+   * are enough captures to see a direction. "Falling" needs an actual fall: a
+   * flat price, or one that rose by RISING_USD or less, is reported as
+   * unchanged and carries no advice.
+   */
+  function trajectoryVerdict(weekend) {
+    var w = weekend;
+    if (!w) return { code: 'none', text: 'no weekend selected' };
+    var totals = w.quotes.map(function (p) { return p.rt; });
+    var n = totals.length;
+    if (!n) return { code: 'none', text: w.incompleteReason || 'no paired quote for this weekend' };
+    if (w.travelPast) return { code: 'past', text: 'This weekend has passed — historical prices only.' };
+    if (w.latest.departed) {
+      return { code: 'departed', text: 'The ' + w.latest.departedLeg + ' outbound has already travelled — historical prices only.' };
+    }
+    if (w.latest.stale) return { code: 'stale', text: 'Last seen ' + count(w.latest.ageDays, 'day') + ' ago — too old to call.' };
+    if (n < MIN_TREND_CAPTURES) return { code: 'thin', text: count(n, 'capture') + ' — not enough to call a direction.' };
+
+    var cur = totals[n - 1], trend = cur - totals[n - MIN_TREND_CAPTURES];
+    var today = w.latest.departsToday ? ' The outbound travels today and may already have left.' : '';
+    if (cur <= Math.min.apply(null, totals) + NEAR_LOW_USD) {
+      return { code: 'low', text: 'At/near the low seen so far — good time to book.' + today };
+    }
+    if (trend > RISING_USD) return { code: 'rising', text: 'Rising — book soon.' + today };
+    if (trend < 0) return { code: 'falling', text: 'Drifting down — okay to wait.' + today };
+    return { code: 'flat', text: 'Little changed over the last ' + MIN_TREND_CAPTURES + ' captures — no clear direction.' + today };
+  }
+  function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+
   // ------------------------------------------------------------- holidays
 
   function nthWeekdayUTC(y, m, wd, n) {
@@ -690,12 +726,12 @@
     var r2 = 1 - ssRes / ssTot;
     base.r2 = r2;
 
-    // The model says fares FALL toward a floor as departure nears. When the fit
-    // comes back with k <= 0 the data says the opposite, and the curve can fit
-    // that beautifully (R² 0.998) while describing a trend the product does not
-    // model. Publishing it as a floor forecast is a false claim, so refuse.
+    // The model says fares fall toward a floor the further AHEAD you book, and
+    // so rise as departure nears. When the fit comes back with k <= 0 the data
+    // says the opposite, and the curve can fit that beautifully (R² 0.998)
+    // while describing a trend the product does not model. Publishing it as a floor forecast is a false claim, so refuse.
     if (!(k > 0)) {
-      base.reason = 'fares rise rather than fall as departure nears in this log — the fall-to-a-floor model does not describe it';
+      base.reason = 'fares fall rather than rise as departure nears in this log — the book-early-for-the-floor model does not describe it';
       return base;
     }
 
@@ -729,6 +765,7 @@
     makeFareAccessor: makeFareAccessor,
     weekendKey: weekendKey, buildWeekends: buildWeekends,
     bookableWeekends: bookableWeekends, pricedWeekends: pricedWeekends,
+    trajectoryVerdict: trajectoryVerdict,
     holidayName: holidayName, bandFor: bandFor, fitFloor: fitFloor
   };
 });

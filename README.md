@@ -89,11 +89,16 @@ Most of the work in `js/fare-data.js` is about not overstating that:
   days, with R² ≥ 0.50. Otherwise the table says why it is not modelled and
   shows only the observed low, labelled as an observation.
 - **The forecast must also point the right way.** The model describes fares
-  *falling* toward a floor as departure nears. A log where fares rise with lead
-  time can fit that curve almost perfectly (R² 0.998) while describing the
-  opposite trend, so a fit with k ≤ 0 is refused. A log with no price variation
+  falling toward a floor the further ahead you book. A log where fares *rise*
+  with lead time can fit that curve almost perfectly (R² 0.998) while
+  describing the opposite trend, so a fit with k ≤ 0 is refused. A log with no price variation
   at all is refused too, rather than scored as a perfect fit. No published fit
   phrases itself as an instruction: there is no "book anytime".
+- **A book-now / wait verdict must match the prices it sits beside.** The
+  trajectory panel gives one only for a trip whose legs are both still ahead,
+  from a fresh quote, with at least 3 captures. "Drifting down" requires an
+  actual fall; a flat price, or a rise of $4 or less, reads "no clear
+  direction" and carries no advice.
 - **"Good to book" needs evidence.** The comparison against the log's
   cheapest-ever fare is only made once the log holds at least 10 observations
   across at least 2 capture days; below that the card says how little it has
